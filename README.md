@@ -14,6 +14,21 @@ $ ./bin/dev.sh
 2020-06-21 14:10:53,923 compile_site() finished in 0.995 sec
 ```
 
+## Parallel Markdown parsing
+
+Use `-j` or `--jobs` to parse Markdown in multiple processes on larger sites.
+
+```sh
+python -m scrivo -c config.yml --jobs 4
+```
+
+The default is one process. Worker startup and data transfer can make small
+builds slower. Use `-v` to compare `fetch_pages()` and `compile_site()` timings
+on your site. Page similarity, templates and feeds still run in the main process.
+
+When calling `compile_site(..., jobs=4)` from a script, put the call inside an
+`if __name__ == "__main__":` guard so new processes can safely import the script.
+
 ## To do
 
 - [ ] Add "clear all" functionality on regenerate

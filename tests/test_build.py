@@ -1,10 +1,12 @@
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from scrivo.build import compile_site, fetch_pages, prepare_pages, render_site
 from scrivo.config import read_config
-from scrivo.page import Page
+from scrivo.page import Page, _footnotes
 
 
 class TestBuild(TestCase):
@@ -108,6 +110,39 @@ class TestBuild(TestCase):
         pages, posts = prepare_pages(self.config, include_drafts=True)
         self.assertEqual([p.slug for p in posts], ["blog/2025/01/draft"])
         self.assertNotIn("blog/2025/01/stub", [p.slug for p in pages])
+
+    def test_parallel_pages(self):
+        self.write("blog/index.md", "title: Index")
+        self.write("draft.md", "draft: true")
+        (self.source / "empty.md").touch()
+        for i in range(6):
+            (self.source / f"{i}.md").write_text(
+                f"---\ntitle: Post {i}\n---\nText[^a]\n\n[^a]: Note {i}"
+            )
+
+        root = str(self.source)
+        # Start both builds with the same footnote counter.
+        with patch.object(_footnotes, "unique_prefix", 10):
+            serial = fetch_pages(root)
+        with patch.object(_footnotes, "unique_prefix", 10):
+            parallel = fetch_pages(root, jobs=2)
+
+        self.assertEqual(len(parallel), 8)
+        self.assertEqual(len(fetch_pages(root, include_drafts=True, jobs=2)), 9)
+        self.assertEqual([vars(p) for p in parallel], [vars(p) for p in serial])
+        html = "".join(p.html for p in parallel)
+        self.assertEqual(len(set(re.findall(r'id="fn:([0-9]+)-a"', html))), 6)
+
+    def test_parallel_parse_error(self):
+        self.write("one.md", "title: One")
+        (self.source / "bad.md").write_text("---\ntitle: Missing delimiter")
+        with self.assertRaisesRegex(ValueError, "end of the YAML header"):
+            compile_site(str(self.source), str(self.output), self.config, jobs=2)
+        self.assertEqual(list(self.output.iterdir()), [])
+
+    def test_invalid_jobs(self):
+        with self.assertRaisesRegex(ValueError, "jobs must be positive"):
+            fetch_pages(str(self.source), jobs=0)
 
     def test_post_body(self):
         post = Page(
