@@ -12,7 +12,7 @@ from jinja2 import Environment
 from scrivo.blog import BLOG_INDEXES, blog_indexes
 from scrivo.config import Config
 from scrivo.ml import page_similarities
-from scrivo.page import Page, load_templates_from_dir
+from scrivo.page import Page, load_templates_from_dir, parse_pages
 from scrivo.utils import logtime
 
 __all__ = [
@@ -67,16 +67,14 @@ def find_pages(directory: str, exts: Iterable[str] = ("md",)) -> List[str]:
 
 
 @logtime
-def fetch_pages(srcdir: str, include_drafts: bool = False) -> List[Page]:
+def fetch_pages(
+    srcdir: str, include_drafts: bool = False, jobs: int = 1
+) -> List[Page]:
     """Return a list of Page objects for processing."""
-    pages = []
     paths = find_pages(srcdir)
     paths.sort(key=lambda path: os.path.relpath(path, srcdir) in BLOG_INDEXES)
-    for path in paths:
-        page = Page.from_path(path, srcdir)
-        if include_drafts or not page.meta["draft"]:
-            pages.append(page)
-    return pages
+    pages = parse_pages(paths, srcdir, jobs)
+    return [page for page in pages if include_drafts or not page.meta["draft"]]
 
 
 @logtime
@@ -127,11 +125,11 @@ def symlink_directory(
 
 @logtime
 def prepare_pages(
-    config: Config, include_drafts: bool = False
+    config: Config, include_drafts: bool = False, jobs: int = 1
 ) -> Tuple[List[Page], List[Page]]:
     pages = []
     indexes = {}
-    for page in fetch_pages(config.site.source_dir, include_drafts):
+    for page in fetch_pages(config.site.source_dir, include_drafts, jobs):
         if page.website_path in BLOG_INDEXES:
             indexes[page.website_path] = page
         elif page.is_blog and page.meta["draft"] and not page.meta["date"]:
@@ -198,7 +196,11 @@ def render_site(
 
 @logtime
 def compile_site(
-    source_dir: str, build_dir: str, config: Config, include_drafts: bool = False
+    source_dir: str,
+    build_dir: str,
+    config: Config,
+    include_drafts: bool = False,
+    jobs: int = 1,
 ) -> None:
     """Build a website from source.
 
@@ -207,6 +209,7 @@ def compile_site(
         build_dir (str): directory in which to write output files
         config (Config): site configuration
         include_drafts (bool): include drafts in output
+        jobs (int): number of processes for parsing Markdown
     """
     if not os.path.isdir(source_dir):
         raise FileNotFoundError(f"source directory {source_dir} does not exist")
@@ -215,7 +218,7 @@ def compile_site(
 
     site = config.site._replace(source_dir=source_dir, build_dir=build_dir)
     config = config._replace(site=site)
-    pages, posts = prepare_pages(config, include_drafts)
+    pages, posts = prepare_pages(config, include_drafts, jobs)
     render_site(config, pages, posts)
 
     # Only count full builds; here at the end

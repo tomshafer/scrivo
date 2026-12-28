@@ -22,6 +22,13 @@ def parse_args() -> Namespace:
         help="compile drafts in addition to finalized posts",
     )
     parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="number of processes for parsing Markdown (default: 1)",
+    )
+    parser.add_argument(
         "-c",
         metavar="<config_yml>",
         dest="CONFIG_YAML",
@@ -29,7 +36,10 @@ def parse_args() -> Namespace:
         required=True,
         help="location of the YAML configuration file",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    return args
 
 
 if __name__ == "__main__":
@@ -43,4 +53,5 @@ if __name__ == "__main__":
         build_dir=config.site.build_dir,
         config=config,
         include_drafts=cli.INCLUDE_DRAFTS,
+        jobs=cli.jobs,
     )

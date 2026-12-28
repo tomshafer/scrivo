@@ -5,11 +5,14 @@ Pages originate in Markdown and are to be rendered as HTML.
 
 import os
 import re
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
-from typing import Any, Dict, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
 from markdown import Markdown
+from markdown.extensions.footnotes import FootnoteExtension
 
 from scrivo.markdown import YAMLMetadataExtension
 from scrivo.utils import get_tz
@@ -18,13 +21,18 @@ __all__ = ["Page", "load_templates_from_dir"]
 
 
 # This is the entire configuration of the Markdown parser
+_footnotes = FootnoteExtension(
+    UNIQUE_IDS=True,
+    # https://github.com/jekyll/jekyll/issues/3751#issue-83081590
+    BACKLINK_TEXT="&#8617;&#xfe0e;",
+)
 _md_parser = Markdown(
     output_format="html5",
     tab_length=2,
     extensions=[
         "markdown.extensions.abbr",
         "markdown.extensions.fenced_code",
-        "markdown.extensions.footnotes",
+        _footnotes,
         "markdown.extensions.tables",
         "markdown.extensions.codehilite",
         "markdown.extensions.smarty",
@@ -34,11 +42,6 @@ _md_parser = Markdown(
         YAMLMetadataExtension(),
     ],
     extension_configs={
-        "markdown.extensions.footnotes": {
-            "UNIQUE_IDS": True,
-            # https://github.com/jekyll/jekyll/issues/3751#issue-83081590
-            "BACKLINK_TEXT": "&#8617;&#xfe0e;",
-        },
         "markdown.extensions.codehilite": {"use_pygments": True, "guess_lang": False},
         "mdx_math": {"enable_dollar_delimiter": True},
     },
@@ -208,6 +211,35 @@ class Page:
         """
         with open(src, "r") as f:
             return Page(f.read(), os.path.relpath(src, website_root))
+
+
+def _parse_page(task: Tuple[str, str, int]) -> Page:
+    source, website_path, prefix = task
+    _footnotes.unique_prefix = prefix
+    return Page(source, website_path)
+
+
+def parse_pages(paths: List[str], root: str, jobs: int) -> Iterator[Page]:
+    """Parse in input order, with a separate Markdown parser in each process."""
+    if jobs < 1:
+        raise ValueError("jobs must be positive")
+    if jobs == 1 or len(paths) < 2:
+        for path in paths:
+            yield Page.from_path(path, root)
+        return
+
+    def tasks() -> Iterator[Tuple[str, str, int]]:
+        # Markdown increments the footnote prefix on reset for each nonempty
+        # document. Reserve it in input order so workers never reuse an ID.
+        for path in paths:
+            source = Path(path).read_text()
+            prefix = _footnotes.unique_prefix
+            if source:
+                _footnotes.unique_prefix += 1
+            yield source, os.path.relpath(path, root), prefix
+
+    with ProcessPoolExecutor(max_workers=min(jobs, len(paths))) as pool:
+        yield from pool.map(_parse_page, tasks())
 
 
 # Load templates
