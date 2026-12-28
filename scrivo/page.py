@@ -5,10 +5,11 @@ Pages originate in Markdown and are to be rendered as HTML.
 
 import json
 import os
+import re
 from datetime import datetime
 from typing import Any, Dict, Optional, Tuple, TypeVar
 
-from jinja2 import Environment, FileSystemLoader, Template
+from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
 from markdown import Markdown
 
 from scrivo.markdown import YAMLMetadataExtension
@@ -19,7 +20,7 @@ __all__ = ["Page", "load_templates_from_dir"]
 
 # This is the entire configuration of the Markdown parser
 _md_parser = Markdown(
-    output_format="html5",  # type: ignore
+    output_format="html5",
     tab_length=2,
     extensions=[
         "markdown.extensions.abbr",
@@ -160,7 +161,10 @@ class Page:
         self.website_path = website_path
 
         # Parse the source to HTML and metadata
-        self.html, self.meta = parse_markdown(self.source)
+        if source:
+            self.html, self.meta = parse_markdown(source)
+        else:
+            self.html, self.meta = "", set_metadata({})
 
         # Hack to add text for R and Python
         if "r-programming" in self.meta.get("tags", []):
@@ -241,7 +245,9 @@ class Page:
     @property
     def is_blog(self) -> bool:
         """Does this Page look blog-related?"""
-        return self.website_path.startswith("blog/")
+        return (
+            re.fullmatch(r"blog/\d{4}/\d{2}/[^/]+\.md", self.website_path) is not None
+        )
 
     def count_related_pages(
         self, threshold: float = 1.0, only_blog: bool = False
@@ -271,4 +277,7 @@ class Page:
 # Load templates
 def load_templates_from_dir(directory: str) -> Environment:
     """Produce an Environment targeted at a directory."""
-    return Environment(loader=FileSystemLoader(directory))  # noqa: S701
+    return Environment(
+        loader=FileSystemLoader(directory),
+        autoescape=select_autoescape(("html", "xml")),
+    )

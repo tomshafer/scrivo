@@ -1,27 +1,29 @@
 """Compile a static site from Markdown files."""
 
-import copy
 import logging
 import os
-import time
-from datetime import datetime
-from typing import Iterable, List
 import shutil
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Iterable, List, Tuple
 
 from jinja2 import Environment
 
-from scrivo.blog import render_archives_page, render_tags_page
+from scrivo.blog import BLOG_INDEXES, blog_indexes
 from scrivo.config import Config
 from scrivo.ml import page_similarities
 from scrivo.page import Page, load_templates_from_dir
 from scrivo.utils import logtime
 
 __all__ = [
-    "increment_counter",
-    "find_pages",
-    "symlink_directory",
-    "render_markdown_pages",
     "compile_site",
+    "fetch_pages",
+    "find_pages",
+    "increment_counter",
+    "prepare_pages",
+    "render_markdown_pages",
+    "render_site",
+    "symlink_directory",
 ]
 
 
@@ -55,19 +57,31 @@ def find_pages(directory: str, exts: Iterable[str] = ("md",)) -> List[str]:
         a collection of pages to be considered for processing
 
     """
+    suffixes = tuple("." + ext for ext in exts)
     return [
         os.path.join(pwd, file)
         for pwd, _, files in os.walk(directory)
         for file in files
-        if file.lower().endswith(tuple(exts))
+        if file.lower().endswith(suffixes)
     ]
 
 
 @logtime
 def fetch_pages(srcdir: str, include_drafts: bool = False) -> List[Page]:
     """Return a list of Page objects for processing."""
-    pages = (Page.from_path(path, srcdir) for path in find_pages(srcdir))
-    return [p for p in pages if include_drafts or not p.meta["draft"]]
+    pages = []
+    paths = find_pages(srcdir)
+    paths.sort(key=lambda path: os.path.relpath(path, srcdir) in BLOG_INDEXES)
+    for path in paths:
+        page = Page.from_path(path, srcdir)
+        if page.meta["draft"]:
+            if not include_drafts:
+                continue
+            if page.is_blog and not page.meta["date"]:
+                logger.warning("Skipping undated draft: %s", page.website_path)
+                continue
+        pages.append(page)
+    return pages
 
 
 @logtime
@@ -117,38 +131,70 @@ def symlink_directory(
 
 
 @logtime
-def render_markdown_pages(pages: List[Page], tmpls: Environment, cfg: Config) -> None:
-    """Render the standard collection on Markdown pages (not the generated ones).
+def prepare_pages(
+    config: Config, include_drafts: bool = False
+) -> Tuple[List[Page], List[Page]]:
+    sources = fetch_pages(config.site.source_dir, include_drafts)
+    indexes = {
+        page.website_path: page for page in sources if page.website_path in BLOG_INDEXES
+    }
+    pages = [page for page in sources if page.website_path not in indexes]
+    posts = sorted((p for p in pages if p.is_blog), key=lambda p: p.date, reverse=True)
+    if posts:
+        sim = page_similarities(pages)
+        for post in posts:
+            post.related_pages = sim[post]
 
-    Args:
-        pages (list[Page]): the pages
-        tmpls (Environment): the templates
-        cfg (Config): the website configuration
-    """
-    for page in pages:
-        # Find a better way to do this -- source the template
-        if page.meta["template"]:
-            template = tmpls.get_template(page.meta["template"])
-        elif page.is_blog:
-            template = tmpls.get_template(cfg.templates.blog.default)
-        else:
-            template = tmpls.get_template(cfg.templates.default)
-        # Prepare the way
-        dest = os.path.join(cfg.site.build_dir, page.url)
-        if not os.path.exists(os.path.dirname(dest)):
-            os.makedirs(os.path.dirname(dest))
-        # Rendering
-        with open(dest, "w", encoding="utf-8") as fh:
-            fh.write(page.render(template))
+    pages.extend(blog_indexes(posts, indexes, config.templates.blog))
+    return pages, posts
 
 
 @logtime
-def generate_sitemap(urllist: List[str]) -> str:
-    out = ['<?xml version="1.0" encoding="UTF-8"?>']
-    out += ['<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
-    out += [f"<url>\n<loc>{url}</loc>\n</url>" for url in sorted(set(urllist))]
-    out += ["</urlset>"]
-    return "\n".join(out) + "\n"
+def render_markdown_pages(pages: List[Page], tmpls: Environment, cfg: Config) -> None:
+    written = set()
+    for page in pages:
+        default = cfg.templates.blog.default if page.is_blog else cfg.templates.default
+        template = tmpls.get_template(page.meta["template"] or default)
+        dest = Path(cfg.site.build_dir, page.url)
+        if dest in written:
+            raise ValueError(f"Duplicate page: {page.url}")
+        written.add(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(page.render(template), encoding="utf-8")
+
+
+@logtime
+def render_feeds(posts: List[Page], tmpls: Environment, cfg: Config) -> None:
+    directory = Path(cfg.site.build_dir, "blog")
+    feeds = cfg.templates.feeds
+    posts = [p for p in posts if p.meta.get("feed", True)]
+    rss = tmpls.get_template(feeds.rss)
+    feed = tmpls.get_template(feeds.json)
+    (directory / "feed.json").write_text(feed.render(posts=posts), encoding="utf-8")
+    (directory / "rss.xml").write_text(
+        rss.render(posts=posts, tag=None), encoding="utf-8"
+    )
+    for name, tag in feeds.tags.items():
+        items = [p for p in posts if tag in p.meta["tags"]]
+        (directory / name).write_text(
+            rss.render(posts=items, tag=tag), encoding="utf-8"
+        )
+
+
+@logtime
+def render_site(
+    config: Config, pages: List[Page], posts: List[Page], **context: Any
+) -> None:
+    symlink_directory(
+        source=config.site.source_dir,
+        dest=config.site.build_dir,
+        hide_suffixes=("md", "draft", "pxm"),
+    )
+    templates = load_templates_from_dir(config.templates.source_dir)
+    context.update(site=config.site, build_date=datetime.now().astimezone())
+    templates.globals.update(context)
+    render_markdown_pages(pages, templates, config)
+    render_feeds(posts, templates, config)
 
 
 @logtime
@@ -168,146 +214,10 @@ def compile_site(
     if not os.path.isdir(build_dir):
         raise FileNotFoundError(f"build directory {build_dir} does not exist")
 
-    # Symlink the non-generated contents (images, etc.) into the destination
-    symlink_directory(
-        source=source_dir,
-        dest=build_dir,
-        hide_prefixes="_.",
-        hide_suffixes=("md", "draft", "pxm"),
-    )
-
-    # Read and render the pages
-    pages = fetch_pages(source_dir, include_drafts)
-    blogs = sorted(
-        (p for p in pages if p.is_blog),
-        key=lambda p: p.date,
-        reverse=True,
-    )
-    templates = load_templates_from_dir(config.templates.source_dir)
-    sitemap_cache = [os.path.join(config.site.build_dir, p.website_path) for p in pages]
-
-    # Bind in the text similarity for blog posts
-    sim = page_similarities(pages)
-    for page in blogs:
-        page.related_pages = sim[page]
-
-    render_markdown_pages(pages, templates, config)
-
-    # Render generated pages ---------------------------------------------------
-
-    # TODO: Clean these up
-    # Index page
-    timer_start = time.time()
-    with open(os.path.join(config.site.build_dir, "blog/index.html"), "w") as f:
-        template = templates.get_template(config.templates.blog.home)
-        f.write(template.render(posts=blogs, template=template))
-    logger.info("Rendered index page in %.03f s", time.time() - timer_start)
-
-    # Archive pages
-    timer_start = time.time()
-    template = templates.get_template(config.templates.blog.archives)
-
-    # Main archive
-    url = os.path.join(config.site.build_dir, "blog/archive/index.html")
-    sitemap_cache += [url]
-    if not os.path.exists(url):
-        os.makedirs(os.path.dirname(url))
-    with open(url, "w") as f:
-        f.write(render_archives_page(blogs, template))
-
-    # Year and month archives
-    for year in {b.date.year for b in blogs}:
-        year_blogs = [b for b in blogs if b.date.year == year]
-        url = os.path.join(config.site.build_dir, f"blog/{year:04d}/index.html")
-        sitemap_cache += [url]
-        with open(url, "w") as f:
-            f.write(render_archives_page(year_blogs, template, year=year))
-        for month in {b.date.month for b in year_blogs}:
-            month_blogs = [b for b in year_blogs if b.date.month == month]
-            url = os.path.join(
-                config.site.build_dir, f"blog/{year:04d}/{month:02d}/index.html"
-            )
-            sitemap_cache += [url]
-            with open(url, "w") as f:
-                f.write(
-                    render_archives_page(month_blogs, template, year=year, month=month)
-                )
-    logger.info("Rendered archive pages in %.03f s", time.time() - timer_start)
-
-    # Tags page
-    timer_start = time.time()
-    url = os.path.join(config.site.build_dir, "blog/tags/index.html")
-    sitemap_cache += [url]
-    if not os.path.exists(url):
-        os.makedirs(os.path.dirname(url))
-    with open(url, "w") as f:
-        template = templates.get_template(config.templates.blog.tags)
-        f.write(render_tags_page(posts=blogs, template=template))
-    tags = {t for b in blogs for t in list(b.meta["tags"])}
-    for tag in tags:
-        url = os.path.join(config.site.build_dir, f"blog/tags/{tag}/index.html")
-        if not os.path.exists(url):
-            os.makedirs(os.path.dirname(url))
-        with open(url, "w") as f:
-            template = templates.get_template(config.templates.blog.tags)
-            tag_posts = [copy.deepcopy(b) for b in blogs if tag in b.meta["tags"]]
-            for p in tag_posts:
-                p.meta["tags"] = [tag]
-            f.write(render_tags_page(posts=tag_posts, template=template))
-    logger.info("Rendered tags pages in %.03f s", time.time() - timer_start)
-
-    # JSON feed
-    feed_posts = [p for p in blogs if p.meta.get("feed", True)]
-
-    timer_start = time.time()
-    with open(os.path.join(config.site.build_dir, "blog", "feed.json"), "w") as f:
-        template = templates.get_template(config.templates.feeds.json)
-        f.write(template.render(posts=feed_posts))
-
-    # RSS feeds
-    with open(os.path.join(config.site.build_dir, "blog", "rss.xml"), "w") as f:
-        template = templates.get_template(config.templates.feeds.rss)
-        f.write(template.render(posts=feed_posts, build_date=datetime.now()))
-
-    rp = (b for b in feed_posts if "r-programming" in b.meta["tags"])
-    with open(os.path.join(config.site.build_dir, "blog", "rss-r.xml"), "w") as f:
-        template = templates.get_template(config.templates.feeds.rss_tag)
-        f.write(template.render(posts=rp, build_date=datetime.now()))
-    logger.info("Rendered feeds in %.03f s", time.time() - timer_start)
-
-    rp = (b for b in feed_posts if "python-programming" in b.meta["tags"])
-    with open(os.path.join(config.site.build_dir, "blog", "rss-python.xml"), "w") as f:
-        template = templates.get_template(config.templates.feeds.rss_tag)
-        f.write(template.render(posts=rp, build_date=datetime.now()))
-    logger.info("Rendered feeds in %.03f s", time.time() - timer_start)
-
-    # Sitemap
-    psages = []
-    for pwd, _, files in os.walk(config.site.build_dir):
-        relpath = os.path.relpath(pwd, config.site.build_dir).replace("./", "")
-        if relpath.startswith("assets"):
-            continue
-        pages = [f for f in files if f.endswith(("html", "json", "xml", "pdf"))]
-        if not pages:
-            continue
-        pages = ["" if p == "index.html" else p for p in pages]
-        pages = [p.replace(".html", "") for p in pages]
-        psages += [os.path.join("https://tshafer.com", relpath, p) for p in pages]
-    for p in psages:
-        print(p)
-
-    # with open(os.path.join(config.site.build_dir, "sitemap.xml"), "w") as f:
-    #     sitemap_cache = [
-    #         "https://tshafer.com/"
-    #         + re.sub(
-    #             r"(index\.[^.]+$|\.md$)",
-    #             "",
-    #             os.path.relpath(c, config.site.build_dir),
-    #             re.I,
-    #         )
-    #         for c in sitemap_cache
-    #     ]
-    #     f.write(generate_sitemap(sitemap_cache)
+    site = config.site._replace(source_dir=source_dir, build_dir=build_dir)
+    config = config._replace(site=site)
+    pages, posts = prepare_pages(config, include_drafts)
+    render_site(config, pages, posts)
 
     # Only count full builds; here at the end
     if config.build_count_file is not None:

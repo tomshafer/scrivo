@@ -1,72 +1,48 @@
-"""Blog-specific utilities.
+"""Blog-specific utilities."""
 
-To consider:
-
-- word clouds
-- topic models
-- Doc2Vec
-- Blog post generator via char-level RCNN
-- Sentiment analysis
-
-"""
 from collections import defaultdict
-from datetime import datetime
-from typing import DefaultDict, Iterable, List, Optional
+from typing import DefaultDict, Dict, Iterator, List
 
-from jinja2 import Template
-
+from scrivo.config import BlogTemplatesConfig
 from scrivo.page import Page
 
-__all__ = ["render_archives_page", "render_tags_page"]
+__all__ = ["BLOG_INDEXES", "blog_indexes"]
+
+HOME = "blog/index.md"
+ARCHIVE = "blog/archive/index.md"
+TAGS = "blog/tags/index.md"
+BLOG_INDEXES = (HOME, ARCHIVE, TAGS)
 
 
-# For typing
-Posts = Iterable[Page]
-
-
-def render_archives_page(
-    posts: Posts,
-    template: Template,
-    year: Optional[int] = None,
-    month: Optional[int] = None,
-) -> str:
-    """Render a blog archives page according to a template.
-
-    Args:
-        posts: a collection of blog posts
-        template: a Jinja2 template
-        year (optional, int): the archive year (for formatting)
-        month (optional, int): the archive month (for formatting)
-
-    """
-    archive_date: Optional[datetime] = None
-    date_format = "%B %d, %Y"
-    if year is not None:
-        if month is not None:
-            archive_date = datetime(year=year, month=month, day=1)
-        else:
-            date_format = "%B %Y"
-            archive_date = datetime(year=year, month=1, day=1)
-    return template.render(
-        posts=sorted(posts, key=lambda p: p.date, reverse=True),
-        archive_title=archive_date,
-        date_format=date_format,
-    )
-
-
-def render_tags_page(posts: Posts, template: Template) -> str:
-    """Render blog archived by tag.
-
-    Args:
-        posts (Posts): a collection of blog posts
-        template: a Jinja2 template
-
-    Returns:
-        a rendered document with blogs organized by tag
-
-    """
-    tagged_posts: DefaultDict[str, List[Page]] = defaultdict(lambda: [])
-    for post in sorted(posts, key=lambda p: p.date, reverse=True):
+def blog_indexes(
+    posts: List[Page], sources: Dict[str, Page], templates: BlogTemplatesConfig
+) -> Iterator[Page]:
+    archives: DefaultDict[str, List[Page]] = defaultdict(list)
+    tags: DefaultDict[str, List[Page]] = defaultdict(list)
+    for post in posts:
+        archives[post.date.strftime("%Y")].append(post)
+        archives[post.date.strftime("%Y/%m")].append(post)
         for tag in post.meta["tags"]:
-            tagged_posts[tag] += [post]
-    return template.render(tags=tagged_posts)
+            tags[tag].append(post)
+
+    def index(path: str, template: str, **context) -> Page:
+        page = sources.get(path) or Page("", path)
+        page.meta["template"] = page.meta["template"] or template
+        page.meta.update(collection=True, **context)
+        return page
+
+    yield index(HOME, templates.home, posts=posts)
+    yield index(ARCHIVE, templates.archives, posts=posts, period=None)
+    yield index(TAGS, templates.tags, tagged_posts=tags, tag=None)
+
+    for period, group in archives.items():
+        yield index(
+            f"blog/{period}/index.html", templates.archives, posts=group, period=period
+        )
+    for tag, group in tags.items():
+        yield index(
+            f"blog/tags/{tag}/index.html",
+            templates.tags,
+            tagged_posts={tag: group},
+            tag=tag,
+        )

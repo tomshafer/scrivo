@@ -2,6 +2,7 @@
 
 import os
 from typing import Any, Dict, NamedTuple, Optional
+from urllib.parse import urlsplit
 
 from yaml import safe_load
 
@@ -15,6 +16,11 @@ class SiteConfig(NamedTuple):
     url: str
     source_dir: str
     build_dir: str
+    data: Dict[str, Any]
+
+    @property
+    def domain(self) -> str:
+        return urlsplit(self.url).netloc
 
 
 class BlogTemplatesConfig(NamedTuple):
@@ -30,8 +36,8 @@ class FeedTemplatesConfig(NamedTuple):
     """Templates YAML sub-configuration options for feeds."""
 
     rss: str
-    rss_tag: str
     json: str
+    tags: Dict[str, str]
 
 
 class TemplatesConfig(NamedTuple):
@@ -64,6 +70,7 @@ def read_config(path: str) -> Config:
             url=yaml["site"]["url"],
             source_dir=yaml["site"]["source_dir"],
             build_dir=yaml["site"]["build_dir"],
+            data=yaml["site"].get("data", {}),
         ),
         templates=TemplatesConfig(
             source_dir=yaml["templates"]["source_dir"],
@@ -76,8 +83,8 @@ def read_config(path: str) -> Config:
             ),
             feeds=FeedTemplatesConfig(
                 rss=yaml["templates"]["feeds"]["rss"],
-                rss_tag=yaml["templates"]["feeds"]["rss_tag"],
                 json=yaml["templates"]["feeds"]["json"],
+                tags=yaml["templates"]["feeds"].get("tags", {}),
             ),
         ),
         build_count_file=yaml["build_count_file"],
