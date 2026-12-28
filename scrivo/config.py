@@ -87,5 +87,5 @@ def read_config(path: str) -> Config:
                 tags=yaml["templates"]["feeds"].get("tags", {}),
             ),
         ),
-        build_count_file=yaml["build_count_file"],
+        build_count_file=yaml.get("build_count_file"),
     )

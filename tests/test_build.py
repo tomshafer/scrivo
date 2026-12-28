@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from scrivo.build import compile_site, prepare_pages, render_site
+from scrivo.build import compile_site, fetch_pages, prepare_pages, render_site
 from scrivo.config import read_config
 from scrivo.page import Page
 
@@ -104,9 +104,18 @@ class TestBuild(TestCase):
             "draft: true\ntitle: draft\ndate: 2025-01-01 01:00 PM",
         )
         self.assertEqual(prepare_pages(self.config)[1], [])
+        self.assertEqual(len(fetch_pages(str(self.source), include_drafts=True)), 2)
         pages, posts = prepare_pages(self.config, include_drafts=True)
         self.assertEqual([p.slug for p in posts], ["blog/2025/01/draft"])
         self.assertNotIn("blog/2025/01/stub", [p.slug for p in pages])
+
+    def test_post_body(self):
+        post = Page(
+            "---\ntitle: A\ntags: [r-programming, python-programming]\nimage: /a.png\n---\nA",
+            "blog/2025/01/one.md",
+        )
+        self.assertEqual(post.html, "<p>A</p>")
+        self.assertEqual(post.meta["image"], "/a.png")
 
     def test_template_override(self):
         self.write("index.md", "title: index\ntemplate: custom.html")

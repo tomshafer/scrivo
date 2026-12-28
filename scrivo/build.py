@@ -74,13 +74,8 @@ def fetch_pages(srcdir: str, include_drafts: bool = False) -> List[Page]:
     paths.sort(key=lambda path: os.path.relpath(path, srcdir) in BLOG_INDEXES)
     for path in paths:
         page = Page.from_path(path, srcdir)
-        if page.meta["draft"]:
-            if not include_drafts:
-                continue
-            if page.is_blog and not page.meta["date"]:
-                logger.warning("Skipping undated draft: %s", page.website_path)
-                continue
-        pages.append(page)
+        if include_drafts or not page.meta["draft"]:
+            pages.append(page)
     return pages
 
 
@@ -134,11 +129,15 @@ def symlink_directory(
 def prepare_pages(
     config: Config, include_drafts: bool = False
 ) -> Tuple[List[Page], List[Page]]:
-    sources = fetch_pages(config.site.source_dir, include_drafts)
-    indexes = {
-        page.website_path: page for page in sources if page.website_path in BLOG_INDEXES
-    }
-    pages = [page for page in sources if page.website_path not in indexes]
+    pages = []
+    indexes = {}
+    for page in fetch_pages(config.site.source_dir, include_drafts):
+        if page.website_path in BLOG_INDEXES:
+            indexes[page.website_path] = page
+        elif page.is_blog and page.meta["draft"] and not page.meta["date"]:
+            logger.warning("Skipping undated draft: %s", page.website_path)
+        else:
+            pages.append(page)
     posts = sorted((p for p in pages if p.is_blog), key=lambda p: p.date, reverse=True)
     if posts:
         sim = page_similarities(pages)

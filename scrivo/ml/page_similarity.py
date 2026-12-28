@@ -1,6 +1,5 @@
 """Compute text similarity between Pages."""
 
-import logging
 import re
 from typing import Dict, List
 
@@ -14,8 +13,6 @@ from scrivo.utils import logtime
 
 STEMMER = EnglishStemmer()
 
-logger = logging.getLogger(__name__)
-
 
 # Get a plaintext rendering of a page
 def get_page_plaintext(p: Page) -> str:
@@ -26,7 +23,7 @@ def get_page_plaintext(p: Page) -> str:
     page_text = BeautifulSoup(p.html, features="html.parser").get_text(
         separator=" ", strip=True
     )
-    return " ".join([title_text, tags_text, page_text])
+    return f"{title_text} {tags_text} {page_text}"
 
 
 def tokenize_stop_stem(doc: str) -> List[str]:
@@ -56,9 +53,7 @@ def page_similarities(pages: List[Page]) -> Dict[Page, Dict[float, Page]]:
     """
     # Compute the similarities
     texts = map(get_page_plaintext, pages)
-    tfidf = TfidfVectorizer(
-        tokenizer=tokenize_stop_stem, stop_words=None, ngram_range=(1, 1)
-    )
+    tfidf = TfidfVectorizer(tokenizer=tokenize_stop_stem, token_pattern=None)
     mat = tfidf.fit_transform(texts)
     similarity = mat @ mat.T
     # Return a descending-ordered set of nonzero similarities

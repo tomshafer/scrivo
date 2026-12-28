@@ -3,11 +3,10 @@
 Pages originate in Markdown and are to be rendered as HTML.
 """
 
-import json
 import os
 import re
 from datetime import datetime
-from typing import Any, Dict, Optional, Tuple, TypeVar
+from typing import Any, Dict, Optional, Tuple
 
 from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
 from markdown import Markdown
@@ -46,14 +45,6 @@ _md_parser = Markdown(
 )
 
 
-def get_default(dct, key, default=None, fn=None):
-    """Get a value from a dict and transform if not the default."""
-    value = dct.get(key, default)
-    if fn is not None and value != default:
-        return fn(value)
-    return value
-
-
 def parse_date(x: str) -> datetime:
     """Parse a date string so it is timezone aware.
 
@@ -80,8 +71,6 @@ def set_metadata(raw_meta: Dict) -> Dict[str, Any]:
       - tags
       - template
       - draft
-      - html_desc
-      - html_head
 
     Additional metadata is left as-is and carried through.
 
@@ -92,30 +81,15 @@ def set_metadata(raw_meta: Dict) -> Dict[str, Any]:
         (dict[str, Any]) a dict guaranteed to have the necessary properties
 
     """
-    meta = {
-        "title": get_default(raw_meta, "title", None),
-        "date": get_default(
-            dct=raw_meta,
-            key="date",
-            default=None,
-            fn=parse_date,
-        ),
-        "modified": get_default(raw_meta, "modified", None, parse_date),
-        "tags": get_default(raw_meta, "tags", ["miscellaneous"]),
-        "template": get_default(raw_meta, "template", None),
-        "draft": get_default(raw_meta, "draft", False, bool),
-        "html_desc": get_default(raw_meta, "html_desc", None),
-        "html_head": get_default(raw_meta, "html_head", None),
-    }
+    meta = raw_meta.copy()
+    meta.setdefault("title", None)
+    meta.setdefault("template", None)
+    meta["draft"] = bool(meta.get("draft"))
+    for field in ("date", "modified"):
+        meta[field] = parse_date(meta[field]) if meta.get(field) else None
 
-    # Make sure tags is a list/collection
-    if not isinstance(meta["tags"], (list, tuple, set)):
-        meta["tags"] = [meta["tags"]]
-
-    # Pass through any other data
-    for k in set(raw_meta.keys()).difference(meta.keys()):
-        meta[k] = raw_meta[k]
-
+    tags = meta.get("tags", ["miscellaneous"])
+    meta["tags"] = [tags] if isinstance(tags, str) else tags or []
     return meta
 
 
@@ -138,20 +112,12 @@ def parse_markdown(source: str) -> Tuple[str, Dict]:
     return html, meta
 
 
-# This TypeVar allows us to type hint a class method
-T = TypeVar("T", bound="Page")
-
-
 class Page:
     """A single page for the website.
 
     Args:
         source (str): Markdown page source
         website_path (str): path relative to the website root
-        template (Template): Jinja2 template
-
-    Attributes:
-        (none)
 
     """
 
@@ -165,20 +131,6 @@ class Page:
             self.html, self.meta = parse_markdown(source)
         else:
             self.html, self.meta = "", set_metadata({})
-
-        # Hack to add text for R and Python
-        if "r-programming" in self.meta.get("tags", []):
-            self.html += (
-                "\n\n<hr>\n\n"
-                "<p><i>This post and others like it are kindly republished by "
-                '<a href="https://www.r-bloggers.com/">R-bloggers</a>.</i></p>\n'
-            )
-        if "python-programming" in self.meta.get("tags", []):
-            self.html += (
-                "\n\n<hr>\n\n"
-                "<p><i>This post and others like it are kindly republished by "
-                '<a href="https://www.python-bloggers.com/">Python-bloggers</a>.</i></p>\n'
-            )
 
         # Allow for related pages
         self.related_pages: Dict[float, Page] = {}
@@ -208,7 +160,6 @@ class Page:
             slug=self.slug,
             url=self.url,
             topdir=self.rootdir,
-            escaped_html=self.escaped_html,
             related_pages=self.related_pages,
             post=self,
             **self.meta,
@@ -238,25 +189,10 @@ class Page:
         return dirname
 
     @property
-    def escaped_html(self) -> str:
-        """Return escaped HTML for JSON feed."""
-        return json.dumps(self.html)
-
-    @property
     def is_blog(self) -> bool:
         """Does this Page look blog-related?"""
         return (
             re.fullmatch(r"blog/\d{4}/\d{2}/[^/]+\.md", self.website_path) is not None
-        )
-
-    def count_related_pages(
-        self, threshold: float = 1.0, only_blog: bool = False
-    ) -> float:
-        """Return the number of related posts with a given score."""
-        return sum(
-            score >= threshold
-            for score, page in self.related_pages.items()
-            if not only_blog or page.is_blog
         )
 
     @classmethod
