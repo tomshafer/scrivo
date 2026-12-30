@@ -14,6 +14,30 @@ $ ./bin/dev.sh
 2020-06-21 14:10:53,923 compile_site() finished in 0.995 sec
 ```
 
+## JSON Feed
+
+Omit `templates.feeds.json` to generate `blog/feed.json` using
+[JSON Feed 1.1](https://www.jsonfeed.org/version/1.1/). If you already have a
+custom JSON template, keep its filename in the configuration to continue
+using it unchanged. The RSS template is still required.
+
+The feed title defaults to the site's domain. You can supply a title,
+language and authors under `site.data`:
+
+```yaml
+site:
+  url: https://example.org/notes/
+  data:
+    title: Field notes
+    language: en
+    authors:
+      - name: Ada
+        url: https://example.org/about/
+```
+
+Posts can override `authors` and `language` in their front matter. As with RSS,
+`feed: false` excludes a post from the feed.
+
 ## To do
 
 - [ ] Add "clear all" functionality on regenerate

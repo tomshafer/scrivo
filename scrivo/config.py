@@ -36,7 +36,7 @@ class FeedTemplatesConfig(NamedTuple):
     """Templates YAML sub-configuration options for feeds."""
 
     rss: str
-    json: str
+    json: Optional[str]
     tags: Dict[str, str]
 
 
@@ -83,7 +83,7 @@ def read_config(path: str) -> Config:
             ),
             feeds=FeedTemplatesConfig(
                 rss=yaml["templates"]["feeds"]["rss"],
-                json=yaml["templates"]["feeds"]["json"],
+                json=yaml["templates"]["feeds"].get("json"),
                 tags=yaml["templates"]["feeds"].get("tags", {}),
             ),
         ),
