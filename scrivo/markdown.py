@@ -1,16 +1,41 @@
-"""Custom Markdown extension for YAML metadata parsing."""
+"""Scrivo extensions for Markdown content and YAML metadata."""
+
 import logging
 import re
 from typing import Any, Dict, List
+from xml.etree.ElementTree import Element
 
 import yaml
 from markdown.extensions import Extension
+from markdown.inlinepatterns import InlineProcessor
 from markdown.preprocessors import Preprocessor
+from markdown.util import AtomicString
 
-__all__ = ["YAMLMetadataExtension", "YAMLMetadataPreprocessor"]
+__all__ = [
+    "InlineAbbreviationExtension",
+    "YAMLMetadataExtension",
+    "YAMLMetadataPreprocessor",
+]
 
 
 logger = logging.getLogger()
+
+
+class InlineAbbreviationExtension(Extension):
+    """Mark an individual abbreviation without supplying an expansion."""
+
+    def extendMarkdown(self, md):
+        # Let code, math, links and HTML claim their syntax first.
+        pattern = r"\[\[([A-Za-z][A-Za-z0-9./+-]*)\]\]"
+        md.inlinePatterns.register(InlineAbbreviation(pattern, md), "inline-abbr", 85)
+
+
+class InlineAbbreviation(InlineProcessor):
+    def handleMatch(self, m, data):
+        abbr = Element("abbr")
+        # Keep the glossary extension from annotating the abbreviation twice.
+        abbr.text = AtomicString(m.group(1))
+        return abbr, m.start(), m.end()
 
 
 class YAMLMetadataExtension(Extension):

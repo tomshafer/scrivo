@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional, Tuple
 from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
 from markdown import Markdown
 
-from scrivo.markdown import YAMLMetadataExtension
+from scrivo.markdown import InlineAbbreviationExtension, YAMLMetadataExtension
 from scrivo.utils import get_tz
 
 __all__ = ["Page", "load_templates_from_dir"]
@@ -23,6 +23,7 @@ _md_parser = Markdown(
     tab_length=2,
     extensions=[
         "markdown.extensions.abbr",
+        InlineAbbreviationExtension(),
         "markdown.extensions.fenced_code",
         "markdown.extensions.footnotes",
         "markdown.extensions.tables",

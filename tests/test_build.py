@@ -74,6 +74,26 @@ class TestBuild(TestCase):
         self.assertIn("<code>RSS</code>", body)
         self.assertEqual(Page("RSS", "b.md").html, "<p>RSS</p>")
 
+    def test_inline_abbreviations(self):
+        source = (
+            "[[ICYMI]], [Remote [[SSH]]](/ssh) and [[YMMV]]. [[CI/CD]]\n\n"
+            "SSH and [[SSH]]\n\n*[SSH]: Secure Shell"
+        )
+        self.assertEqual(
+            Page(source, "a.md").html,
+            '<p><abbr>ICYMI</abbr>, <a href="/ssh">Remote <abbr>SSH</abbr></a> '
+            'and <abbr>YMMV</abbr>. <abbr>CI/CD</abbr></p>\n'
+            '<p><abbr title="Secure Shell">SSH</abbr> and <abbr>SSH</abbr></p>',
+        )
+
+    def test_literal_brackets(self):
+        source = r"\[[SSH]] `x[[i]]` $[[X]]$ [[Music][album]]" + "\n\n[album]: /music/"
+        html = Page(source, "a.md").html
+        self.assertNotIn("<abbr", html)
+        self.assertIn("[[SSH]] <code>x[[i]]</code>", html)
+        self.assertIn('<script type="math/tex">[[X]]</script>', html)
+        self.assertIn('[<a href="/music/">Music</a>]', html)
+
     def test_classification(self):
         self.assertTrue(Page("", "blog/2025/01/post.md").is_blog)
         for path in (
