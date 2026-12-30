@@ -12,7 +12,7 @@ from jinja2 import Environment
 from scrivo.blog import BLOG_INDEXES, blog_indexes
 from scrivo.config import Config
 from scrivo.ml import page_similarities
-from scrivo.page import Page, load_templates_from_dir
+from scrivo.page import Page, load_templates_from_dir, website_path
 from scrivo.utils import logtime
 
 __all__ = [
@@ -71,7 +71,7 @@ def fetch_pages(srcdir: str, include_drafts: bool = False) -> List[Page]:
     """Return a list of Page objects for processing."""
     pages = []
     paths = find_pages(srcdir)
-    paths.sort(key=lambda path: os.path.relpath(path, srcdir) in BLOG_INDEXES)
+    paths.sort(key=lambda path: website_path(path, srcdir) in BLOG_INDEXES)
     for path in paths:
         page = Page.from_path(path, srcdir)
         if include_drafts or not page.meta["draft"]:
