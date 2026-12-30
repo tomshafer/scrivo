@@ -6,6 +6,7 @@ Pages originate in Markdown and are to be rendered as HTML.
 import os
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from jinja2 import Environment, FileSystemLoader, Template, select_autoescape
@@ -43,6 +44,11 @@ _md_parser = Markdown(
         "mdx_math": {"enable_dollar_delimiter": True},
     },
 )
+
+
+def website_path(src: str, website_root: str) -> str:
+    """Use URL separators for site paths, even on Windows."""
+    return Path(os.path.relpath(src, website_root)).as_posix()
 
 
 def parse_date(x: str) -> datetime:
@@ -207,7 +213,7 @@ class Page:
             (Page) a new Page object
         """
         with open(src, "r") as f:
-            return Page(f.read(), os.path.relpath(src, website_root))
+            return Page(f.read(), website_path(src, website_root))
 
 
 # Load templates

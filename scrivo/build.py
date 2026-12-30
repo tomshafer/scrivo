@@ -11,8 +11,9 @@ from jinja2 import Environment
 
 from scrivo.blog import BLOG_INDEXES, blog_indexes
 from scrivo.config import Config
+from scrivo.json_feed import render_json_feed
 from scrivo.ml import page_similarities
-from scrivo.page import Page, load_templates_from_dir
+from scrivo.page import Page, load_templates_from_dir, website_path
 from scrivo.utils import logtime
 
 __all__ = [
@@ -71,7 +72,7 @@ def fetch_pages(srcdir: str, include_drafts: bool = False) -> List[Page]:
     """Return a list of Page objects for processing."""
     pages = []
     paths = find_pages(srcdir)
-    paths.sort(key=lambda path: os.path.relpath(path, srcdir) in BLOG_INDEXES)
+    paths.sort(key=lambda path: website_path(path, srcdir) in BLOG_INDEXES)
     for path in paths:
         page = Page.from_path(path, srcdir)
         if include_drafts or not page.meta["draft"]:
@@ -168,8 +169,11 @@ def render_feeds(posts: List[Page], tmpls: Environment, cfg: Config) -> None:
     feeds = cfg.templates.feeds
     posts = [p for p in posts if p.meta.get("feed", True)]
     rss = tmpls.get_template(feeds.rss)
-    feed = tmpls.get_template(feeds.json)
-    (directory / "feed.json").write_text(feed.render(posts=posts), encoding="utf-8")
+    if feeds.json is None:
+        feed = render_json_feed(posts, cfg.site)
+    else:
+        feed = tmpls.get_template(feeds.json).render(posts=posts)
+    (directory / "feed.json").write_text(feed, encoding="utf-8")
     (directory / "rss.xml").write_text(
         rss.render(posts=posts, tag=None), encoding="utf-8"
     )
