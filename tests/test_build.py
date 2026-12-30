@@ -1,6 +1,7 @@
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 
 from scrivo.build import compile_site, fetch_pages, prepare_pages, render_site
 from scrivo.config import read_config
@@ -42,6 +43,36 @@ class TestBuild(TestCase):
         file = self.source / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(f"---\n{meta}\n---\n")
+
+    def test_math_default(self):
+        self.source.mkdir()
+        (self.source / "index.md").write_text("$x$ and $$x^2$$")
+        pages, _ = prepare_pages(self.config)
+        self.assertIn('<script type="math/tex">x</script>', pages[0].html)
+        self.assertIn('type="math/tex; mode=display"', pages[0].html)
+
+    @skipUnless(find_spec("latex2mathml"), "needs the mathml extra")
+    def test_mathml(self):
+        self.source.mkdir()
+        source = self.source / "index.md"
+        source.write_text("$x$ and $$x^2$$ and `$y$`")
+        cfg = self.config._replace(site=self.config.site._replace(math_output="mathml"))
+        pages, _ = prepare_pages(cfg)
+        body = pages[0].html
+        self.assertIn('display="inline"', body)
+        self.assertIn('display="block"', body)
+        self.assertIn("<msup>", body)
+        self.assertIn("<code>$y$</code>", body)
+        self.assertNotIn("<script", body)
+        source.write_text(r"$\unknowncommand{x}$")
+        with self.assertRaisesRegex(ValueError, "index.md.*unknowncommand"):
+            prepare_pages(cfg)
+
+    def test_abbreviations(self):
+        body = Page("RSS and `RSS`\n\n*[RSS]: Really Simple Syndication", "a.md").html
+        self.assertIn('<abbr title="Really Simple Syndication">RSS</abbr>', body)
+        self.assertIn("<code>RSS</code>", body)
+        self.assertEqual(Page("RSS", "b.md").html, "<p>RSS</p>")
 
     def test_classification(self):
         self.assertTrue(Page("", "blog/2025/01/post.md").is_blog)

@@ -17,6 +17,7 @@ class SiteConfig(NamedTuple):
     source_dir: str
     build_dir: str
     data: Dict[str, Any]
+    math_output: str = "mathjax"
 
     @property
     def domain(self) -> str:
@@ -65,11 +66,15 @@ def read_config(path: str) -> Config:
         raise FileNotFoundError(f'file "{path}" cannot be found')
     with open(path, "r", encoding="utf8") as fh:
         yaml: Dict[str, Any] = safe_load(fh)
+    math_output = yaml["site"].get("math_output", "mathjax")
+    if math_output not in ("mathjax", "mathml"):
+        raise ValueError("site.math_output must be mathjax or mathml")
     return Config(
         site=SiteConfig(
             url=yaml["site"]["url"],
             source_dir=yaml["site"]["source_dir"],
             build_dir=yaml["site"]["build_dir"],
+            math_output=math_output,
             data=yaml["site"].get("data", {}),
         ),
         templates=TemplatesConfig(

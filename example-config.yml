@@ -1,5 +1,6 @@
 
 site:
+  math_output: mathjax  # or mathml with the mathml extra installed
   url: https://mywebsite.com
   source_dir: /path/to/source
   build_dir: /path/to/static/dir

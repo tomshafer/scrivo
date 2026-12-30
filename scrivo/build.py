@@ -11,6 +11,7 @@ from jinja2 import Environment
 
 from scrivo.blog import BLOG_INDEXES, blog_indexes
 from scrivo.config import Config
+from scrivo.mathml import render_mathml
 from scrivo.ml import page_similarities
 from scrivo.page import Page, load_templates_from_dir
 from scrivo.utils import logtime
@@ -145,6 +146,9 @@ def prepare_pages(
             post.related_pages = sim[post]
 
     pages.extend(blog_indexes(posts, indexes, config.templates.blog))
+    if config.site.math_output == "mathml":
+        for page in pages:
+            page.html = render_mathml(page.html, page.website_path)
     return pages, posts
 
 
