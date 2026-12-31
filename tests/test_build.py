@@ -44,6 +44,12 @@ class TestBuild(TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(f"---\n{meta}\n---\n")
 
+    def test_blank_page_after_draft_uses_default_metadata(self):
+        Page("---\ntitle: Draft\ndraft: true\ntags: [private]\n---\nBody", "draft.md")
+        blank = Page(" \t\n", "blank.md")
+        self.assertEqual(blank.meta, Page("", "empty.md").meta)
+        self.assertEqual(blank.html, "")
+
     def test_math_default(self):
         self.source.mkdir()
         (self.source / "index.md").write_text("$x$ and $$x^2$$")

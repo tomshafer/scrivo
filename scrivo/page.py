@@ -106,6 +106,10 @@ def parse_markdown(source: str) -> Tuple[str, Dict]:
             2. any extracted metadata as a dict
 
     """
+    # Markdown skips preprocessors, including the metadata reset, for blank input.
+    if not source.strip():
+        return "", set_metadata({})
+
     # Reset or we'll have leftover garbage from the previous file
     _md_parser.reset()
     html: str = _md_parser.convert(source)
@@ -128,10 +132,7 @@ class Page:
         self.website_path = website_path
 
         # Parse the source to HTML and metadata
-        if source:
-            self.html, self.meta = parse_markdown(source)
-        else:
-            self.html, self.meta = "", set_metadata({})
+        self.html, self.meta = parse_markdown(source)
 
         # Allow for related pages
         self.related_pages: Dict[float, Page] = {}
